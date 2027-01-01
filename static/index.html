@@ -1,0 +1,159 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CloseAI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0914;color:#fff;font-family:Arial;display:flex;height:100vh}
+aside{width:250px;background:#131020;padding:20px;border-right:1px solid #302640}
+.logo{font-size:27px;font-weight:bold;color:#bd91ff;margin-bottom:30px}
+button{cursor:pointer}
+.new{background:#8955dc;color:white;border:0;padding:13px;border-radius:12px;width:100%}
+.history{margin-top:20px;color:#aaa;font-size:13px}
+.history button{display:block;width:100%;margin-top:8px;padding:12px;background:#211a30;color:white;border:0;border-radius:9px;text-align:left}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{height:65px;padding:20px;border-bottom:1px solid #302640}
+#status{float:right;color:#9be5ad;font-size:12px}
+#messages{flex:1;overflow:auto;padding:25px;display:flex;flex-direction:column;gap:15px}
+.welcome{text-align:center;margin:auto}
+.welcome h1{font-size:36px;color:#bd91ff}
+.welcome p{color:#aaa}
+.msg{max-width:85%;padding:14px 17px;border-radius:15px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.user{align-self:flex-end;background:#7545bb}
+.assistant{align-self:flex-start;background:#211a30}
+.composer{padding:15px;display:flex;gap:10px}
+input{flex:1;min-width:0;background:#211a30;border:1px solid #443453;border-radius:13px;padding:15px;color:white;outline:none}
+.send{background:#8955dc;color:white;border:0;border-radius:12px;padding:0 22px}
+@media(max-width:600px){aside{display:none}#messages{padding:15px}}
+</style>
+</head>
+<body>
+<aside>
+<div class="logo">✦ CloseAI</div>
+<button class="new" onclick="newChat()">＋ Новый чат</button>
+<div class="history">ИСТОРИЯ</div>
+<div id="history"></div>
+</aside>
+<main>
+<header>
+<b>CloseAI Assistant</b>
+<span id="status">● Проверка...</span>
+</header>
+<section id="messages">
+<div class="welcome">
+<h1>Привет! Я CloseAI ✦</h1>
+<p>Твой личный искусственный интеллект.</p>
+</div>
+</section>
+<div class="composer">
+<input id="prompt" placeholder="Напиши сообщение...">
+<button class="send" id="send" onclick="ask()">➤</button>
+</div>
+</main>
+<script>
+let chats=[];
+let current=[];
+let active=-1;
+try{chats=JSON.parse(localStorage.getItem("closeai")||"[]")}catch(e){}
+
+const messages=document.getElementById("messages");
+const input=document.getElementById("prompt");
+const send=document.getElementById("send");
+
+function draw(){
+ messages.innerHTML="";
+ if(!current.length){
+  messages.innerHTML='<div class="welcome"><h1>Привет! Я CloseAI ✦</h1><p>Твой личный искусственный интеллект.</p></div>';
+ }
+ current.forEach(m=>{
+  let d=document.createElement("div");
+  d.className="msg "+m.role;
+  d.textContent=m.content;
+  messages.appendChild(d);
+ });
+ messages.scrollTop=messages.scrollHeight;
+}
+
+function historyDraw(){
+ let box=document.getElementById("history");
+ box.innerHTML="";
+ chats.forEach((c,i)=>{
+  let b=document.createElement("button");
+  b.textContent=c.title;
+  b.onclick=()=>{
+   active=i;
+   current=c.messages.map(x=>({...x}));
+   draw();
+  };
+  box.appendChild(b);
+ });
+}
+
+function save(){
+ if(active<0){
+  chats.push({
+   title:current.find(x=>x.role==="user").content.slice(0,30),
+   messages:current
+  });
+  active=chats.length-1;
+ }else{
+  chats[active].messages=current.map(x=>({...x}));
+ }
+ localStorage.setItem("closeai",JSON.stringify(chats));
+ historyDraw();
+}
+
+function newChat(){
+ current=[];
+ active=-1;
+ draw();
+}
+
+async function ask(){
+ let q=input.value.trim();
+ if(!q||send.disabled)return;
+ input.value="";
+ current.push({role:"user",content:q});
+ draw();
+ send.disabled=true;
+ current.push({role:"assistant",content:"CloseAI думает..."});
+ draw();
+
+ try{
+  let history=current.slice(0,-2).slice(-16);
+  let r=await fetch("/chat",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({message:q,history})
+  });
+  let data=await r.json();
+  if(!r.ok)throw Error(data.detail||"Ошибка сервера");
+  current.pop();
+  current.push({role:"assistant",content:data.answer});
+  save();
+ }catch(e){
+  current.pop();
+  current.push({role:"assistant",content:"Ошибка: "+e.message});
+ }
+ draw();
+ send.disabled=false;
+}
+
+input.addEventListener("keydown",e=>{
+ if(e.key==="Enter")ask();
+});
+
+fetch("/health").then(r=>r.json()).then(()=>{
+ document.getElementById("status").textContent="● Онлайн";
+}).catch(()=>{
+ document.getElementById("status").textContent="● Нет связи";
+});
+
+historyDraw();
+draw();
+</script>
+</body>
+</html>
